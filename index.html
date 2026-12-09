@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05080d">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://storage.googleapis.com https://tfhub.dev https://www.kaggle.com; worker-src 'self' blob:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://storage.googleapis.com https://tfhub.dev https://www.kaggle.com; worker-src 'self' blob:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>People Sentinel — Détection des mouvements de personnes</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305080d'/%3E%3Cg stroke='%2322d3ee' stroke-width='3' fill='none'%3E%3Ccircle cx='16' cy='20' r='6'/%3E%3Ccircle cx='48' cy='20' r='6'/%3E%3Ccircle cx='16' cy='44' r='6'/%3E%3Ccircle cx='48' cy='44' r='6'/%3E%3Cpath d='M22 24l8 8 8-8 4 4-8 8 8 8-4 4-8-8-8 8-4-4 8-8-8-8z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
@@ -577,9 +577,9 @@ function maybeAlert(now){
   showBanner(n);
 }
 
-function setModelState(kind){
+function setModelState(kind,detail){
   var el=$("#modelState"); if(!el) return;
-  el.textContent=t(kind==="ok"?"modelready":kind==="err"?"modelerr":"modelloading");
+  el.textContent=t(kind==="ok"?"modelready":kind==="err"?"modelerr":"modelloading")+(detail?" — "+detail:"");
   el.style.color=kind==="ok"?"#86efac":kind==="err"?"#fca5a5":"#7f97ab";
 }
 function loadModel(tries){
@@ -588,9 +588,9 @@ function loadModel(tries){
   setModelState("load");
   cocoSsd.load({base:"lite_mobilenet_v2"}).then(function(m){
     model=m; modelReady=true; setModelState("ok");
-  }).catch(function(){
+  }).catch(function(e){
     if(tries<2){ setTimeout(function(){ loadModel(tries+1); },2500); }
-    else { modelReady=false; setModelState("err"); }
+    else { modelReady=false; setModelState("err", e&&e.message?e.message:String(e)); }
   });
 }
 async function aiDetect(ts){
