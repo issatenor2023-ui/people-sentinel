@@ -200,8 +200,8 @@ footer b{color:#22d3ee;font-weight:600}
           </div>
         </div>
         <div class="field">
-          <label><span data-i18n="confidence">Seuil de confiance</span><output id="oConf">0.30</output></label>
-          <input type="range" id="conf" min="0.20" max="0.90" step="0.05" value="0.30">
+          <label><span data-i18n="confidence">Seuil de confiance</span><output id="oConf">0.20</output></label>
+          <input type="range" id="conf" min="0.10" max="0.90" step="0.05" value="0.20">
         </div>
         <p class="hint" id="modelState">Moteur IA : chargement…</p>
         <div class="field">
@@ -338,7 +338,7 @@ try{
   const vision=await mod.FilesetResolver.forVisionTasks(V+"/wasm");
   var opts=function(del){return {
     baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite",delegate:del},
-    scoreThreshold:0.2,maxResults:30,runningMode:"VIDEO"};};
+    scoreThreshold:0.15,maxResults:30,runningMode:"VIDEO"};};
   var det=null,lastErr=null;
   for(var k=0;k<2;k++){
     try{ det=await mod.ObjectDetector.createFromOptions(vision,opts(k===0?"GPU":"CPU")); window.__MP.delegate=(k===0?"GPU":"CPU"); break; }
@@ -422,16 +422,17 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 /* ================= state ================= */
-const DEF={sensitivity:30,minArea:40,alertCount:1,cooldown:30,sound:1,engine:"ai",conf:0.30};
+const DEF={sensitivity:30,minArea:40,alertCount:1,cooldown:30,sound:1,engine:"ai",conf:0.20};
 let settings=Object.assign({},DEF);
 try{Object.assign(settings,JSON.parse(localStorage.getItem("ps.settings")||"{}"));}catch(e){}
 if(!settings.engine) settings.engine="ai";
-if(typeof settings.conf!=="number") settings.conf=0.30;
+if(typeof settings.conf!=="number") settings.conf=0.20;
 function saveSettings(){try{localStorage.setItem("ps.settings",JSON.stringify(settings));}catch(e){}}
 
 const video=$("#video"), view=$("#view"), vctx=view.getContext("2d");
 let stream=null, srcMode="camera", running=false, raf=0, srcURL=null;
 let engine="ai", conf=0.45, model=null, modelReady=false, aiBusy=false, lastAI=0;
+var cropCv=document.createElement("canvas"), cropCtx=cropCv.getContext("2d"), passN=0;
 let tracks=[], nextId=1, lastAlert=0, lastTs=0, frames=0, acc=0, hudTs=0, fpsVal=0;
 const SW=320, SH=180, N=SW*SH;
 const small=document.createElement("canvas"); small.width=SW; small.height=SH;
@@ -520,7 +521,7 @@ function updateTracks(dets,now){
     const dt=dets[j];
     tracks.push({id:nextId++,cx:dt.x,cy:dt.y,w:dt.w,h:dt.h,score:dt.score,hits:1,miss:0,last:now,trail:[[dt.x,dt.y]]});
   }
-  tracks=tracks.filter(tr=>tr.miss<=12||(now-tr.last)<2500);
+  tracks=tracks.filter(tr=>tr.miss<=14||(now-tr.last)<3500);
 }
 
 function drawView(){
@@ -627,6 +628,23 @@ function aiDetect(ts){
       if(c.score<conf) continue;
       var bb=d.boundingBox||{originX:0,originY:0,width:0,height:0};
       dets.push({x:(bb.originX+bb.width/2)*SW/vw,y:(bb.originY+bb.height/2)*SH/vh,w:bb.width*SW/vw,h:bb.height*SH/vh,area:bb.width*bb.height,score:c.score});
+    }
+    if((passN++%3)===0){
+      try{
+        var cw=Math.round(vw*0.62), ch=Math.round(vh*0.62);
+        var ox=Math.round((vw-cw)/2), oy=Math.round((vh-ch)/2);
+        cropCv.width=448; cropCv.height=448;
+        cropCtx.drawImage(video,ox,oy,cw,ch,0,0,448,448);
+        var r2=MP.det.detectForVideo(cropCv,ts+1);
+        var d2=(r2&&r2.detections)||[];
+        for(var j=0;j<d2.length;j++){
+          var q=d2[j], c2=q.categories&&q.categories[0];
+          if(!c2||c2.categoryName!=="person"||c2.score<conf) continue;
+          var b2=q.boundingBox||{originX:0,originY:0,width:0,height:0};
+          var X=(b2.originX+b2.width/2)/448*cw+ox, Y=(b2.originY+b2.height/2)/448*ch+oy;
+          dets.push({x:X*SW/vw,y:Y*SH/vh,w:b2.width/448*cw*SW/vw,h:b2.height/448*ch*SH/vh,area:b2.width*b2.height,score:c2.score});
+        }
+      }catch(e){}
     }
     updateTracks(dets,ts); lastAI=ts;
   }catch(e){}
