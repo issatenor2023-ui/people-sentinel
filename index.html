@@ -336,9 +336,15 @@ window.__MP={ready:false,err:null,det:null};
 try{
   const mod=await import(V);
   const vision=await mod.FilesetResolver.forVisionTasks(V+"/wasm");
-  const det=await mod.ObjectDetector.createFromOptions(vision,{
-    baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite",delegate:"CPU"},
-    scoreThreshold:0.2,maxResults:30,runningMode:"VIDEO"});
+  var opts=function(del){return {
+    baseOptions:{modelAssetPath:"https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite",delegate:del},
+    scoreThreshold:0.2,maxResults:30,runningMode:"VIDEO"};};
+  var det=null,lastErr=null;
+  for(var k=0;k<2;k++){
+    try{ det=await mod.ObjectDetector.createFromOptions(vision,opts(k===0?"GPU":"CPU")); window.__MP.delegate=(k===0?"GPU":"CPU"); break; }
+    catch(e){ lastErr=e; }
+  }
+  if(!det) throw lastErr||new Error("detector");
   window.__MP.det=det; window.__MP.ready=true;
   window.dispatchEvent(new Event("mp-ready"));
 }catch(e){
@@ -552,7 +558,7 @@ function drawView(){
 }
 
 function updateHud(){
-  $("#hud").textContent="device=0 · persons="+tracks.filter(tr=>tr.hits>=2).length+" · fps="+fpsVal.toFixed(1);
+  $("#hud").textContent="device=0 · persons="+tracks.filter(tr=>tr.hits>=2).length+" · fps="+fpsVal.toFixed(1)+" · ia="+((window.__MP&&window.__MP.ms)||0)+" ms";
 }
 
 let ac=null;
@@ -610,7 +616,9 @@ function aiDetect(ts){
   if(!MP||!MP.ready||!MP.det||aiBusy||!video.videoWidth) return;
   aiBusy=true;
   try{
+    var t0=(performance&&performance.now)?performance.now():Date.now();
     var res=MP.det.detectForVideo(video,ts);
+    MP.ms=Math.round(((performance&&performance.now)?performance.now():Date.now())-t0);
     var vw=video.videoWidth, vh=video.videoHeight, dets=[];
     var ds=(res&&res.detections)||[];
     for(var i=0;i<ds.length;i++){
@@ -632,7 +640,7 @@ function loop(ts){
   lastTs=ts;
   if(video.readyState<2) return;
   if(engine==="ai"&&modelReady){
-    if(ts-lastAI>350) aiDetect(ts);
+    if(ts-lastAI>110) aiDetect(ts);
   }else{
     updateTracks(detectFrame(),ts);
   }
@@ -1067,6 +1075,13 @@ $("#installGo").addEventListener("click",async function(){
 /* ================= boot ================= */
 function boot(){
   injectManifest(); bind(); applyLang();
+  var ua=navigator.userAgent||"";
+  if(/WhatsApp|FBAN|FBAV|Instagram|Telegram/i.test(ua)){
+    var w=document.createElement("div");
+    w.style.cssText="position:fixed;left:0;right:0;bottom:0;z-index:200;background:#7c2d12;color:#fff;padding:10px 14px;font-size:12.5px;font-weight:600;text-align:center";
+    w.textContent="Ouvrez cette application dans Chrome : menu ⋮ puis « Ouvrir dans Chrome », sinon la caméra reste bloquée.";
+    document.body.appendChild(w);
+  }
   $("#sens").value=settings.sensitivity; $("#oSens").textContent=settings.sensitivity;
   $("#minArea").value=settings.minArea; $("#oMin").textContent=settings.minArea;
   $("#alertCount").value=settings.alertCount; $("#oCount").textContent=settings.alertCount;
