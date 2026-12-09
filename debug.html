@@ -1,0 +1,34 @@
+<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>debug</title>
+<style>body{font:14px monospace;background:#111;color:#ddd;padding:12px;white-space:pre-wrap}</style>
+</head><body>
+<div id="log">démarrage…</div>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+const log=[];
+function p(s){log.push(s);document.getElementById('log').textContent=log.join('\n');}
+window.addEventListener('error',e=>p('WINDOW ERROR: '+(e.message||e.type)+' '+(e.filename||'')));
+window.addEventListener('unhandledrejection',e=>p('REJECTION: '+(e.reason&&e.reason.message||e.reason)));
+document.addEventListener('securitypolicyviolation',e=>p('CSP BLOQUE: '+e.violatedDirective+' -> '+e.blockedURI));
+p('tf='+(typeof tf)+(typeof tf!=='undefined'?(' v'+tf.version.tfjs):''));
+p('cocoSsd='+(typeof cocoSsd));
+(async()=>{
+  if(typeof cocoSsd==='undefined'){ p('cocoSsd absent'); return; }
+  for(const base of ['lite_mobilenet_v2','mobilenet_v2']){
+    try{
+      p('chargement '+base+' …');
+      const t0=Date.now();
+      const m=await cocoSsd.load({base});
+      p('OK '+base+' en '+(Date.now()-t0)+' ms');
+      try{
+        const c=document.createElement('canvas'); c.width=640; c.height=480;
+        const x=c.getContext('2d'); x.fillStyle='#88a'; x.fillRect(0,0,640,480);
+        const r=await m.detect(c,5,0.2);
+        p('inférence test: '+r.length+' boîte(s), '+Math.round(performance.now()-t0)+' ms');
+      }catch(e){ p('inférence erreur: '+e.message); }
+      break;
+    }catch(e){ p('ECHEC '+base+': '+(e&&e.message?e.message:String(e))); }
+  }
+  p('fin');
+})();
+</script></body></html>
