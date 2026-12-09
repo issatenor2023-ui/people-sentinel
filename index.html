@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#05080d">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' blob: data:; img-src 'self' blob: data:; media-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' blob: data: https://cdn.jsdelivr.net https://storage.googleapis.com https://tfhub.dev https://www.kaggle.com; worker-src 'self' blob:; font-src data:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>People Sentinel — Détection des mouvements de personnes</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2305080d'/%3E%3Cg stroke='%2322d3ee' stroke-width='3' fill='none'%3E%3Ccircle cx='16' cy='20' r='6'/%3E%3Ccircle cx='48' cy='20' r='6'/%3E%3Ccircle cx='16' cy='44' r='6'/%3E%3Ccircle cx='48' cy='44' r='6'/%3E%3Cpath d='M22 24l8 8 8-8 4 4-8 8 8 8-4 4-8-8-8 8-4-4 8-8-8-8z'/%3E%3C/g%3E%3C/svg%3E">
 <style>
@@ -193,6 +193,18 @@ footer b{color:#22d3ee;font-weight:600}
       <h2><span data-i18n="tuning">Réglages de détection</span></h2>
       <div class="body">
         <div class="field">
+          <label><span data-i18n="engine">Moteur</span></label>
+          <div class="seg" id="engSeg">
+            <button data-eng="ai" class="on" data-i18n="engineai">IA (personnes)</button>
+            <button data-eng="motion" data-i18n="enginemotion">Mouvement</button>
+          </div>
+        </div>
+        <div class="field">
+          <label><span data-i18n="confidence">Seuil de confiance</span><output id="oConf">0.45</output></label>
+          <input type="range" id="conf" min="0.20" max="0.90" step="0.05" value="0.45">
+        </div>
+        <p class="hint" id="modelState">Moteur IA : chargement…</p>
+        <div class="field">
           <label><span data-i18n="sensitivity">Sensibilité</span><output id="oSens">30</output></label>
           <input type="range" id="sens" min="10" max="70" step="1" value="30">
         </div>
@@ -318,12 +330,14 @@ footer b{color:#22d3ee;font-weight:600}
 </div>
 
 <div class="toast" id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.20.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
 <script>
 (function(){
 "use strict";
 /* ================= i18n ================= */
 const I18N={
-fr:{tagline:"Détection des mouvements de personnes",admin:"Admin",nosignal:"Aucun flux vidéo. Démarrez la caméra ou connectez une source.",
+fr:{tagline:"Détection de personnes par IA",admin:"Admin",nosignal:"Aucun flux vidéo. Démarrez la caméra ou connectez une source.",
 start:"Démarrer",stop:"Arrêter",snapshot:"Capture",help:"Aide",source:"Source vidéo",cam:"Caméra",ipcam:"Caméra IP",file:"Fichier",
 connect:"Connecter",srchint:"Caméra : arrière du téléphone par défaut. Caméra IP : adresse MJPEG/HTTP d'une caméra ou d'un téléphone en mode webcam. Fichier : une vidéo enregistrée, pour tester.",
 tuning:"Réglages de détection",sensitivity:"Sensibilité",minarea:"Taille minimale",alertcount:"Alerte à partir de",cooldown:"Délai entre alertes (s)",sound:"Alerte sonore",
@@ -336,13 +350,13 @@ storage:"Stockage utilisé",exportcsv:"Exporter le journal (CSV)",clearlog:"Effa
 helpp1:"1. Choisissez la source, puis « Démarrer ». Autorisez la caméra.",helpp2:"2. L'application compare chaque image au fond fixe et suit les personnes qui se déplacent : un cadre, un numéro et une trajectoire pour chacune.",
 helpp3:"3. Réglez la sensibilité si la scène est bruitée ; augmentez la taille minimale pour ignorer les objets lointains ou les animaux.",helpp4:"4. Chaque alerte est horodatée et accompagnée d'une vignette, exportable en CSV.",
 helpp5:"Limite honnête : ceci détecte et suit des mouvements de silhouettes verticales, ce n'est pas un modèle entraîné à reconnaître une personne. Une personne immobile, assise ou allongée peut échapper au suivi.",
-install:"Installer l'application",installtxt:"Sur Android (Chrome) : menu ⋮ puis « Ajouter à l'écran d'accueil ». Sur iPhone (Safari) : Partager puis « Sur l'écran d'accueil ».",
+engine:"Moteur",engineai:"IA (personnes)",enginemotion:"Mouvement",confidence:"Seuil de confiance",modelloading:"Moteur IA : chargement du modèle…",modelready:"Moteur IA : actif (personnes)",modelerr:"Moteur IA indisponible : vérifiez la connexion ou passez en mode Mouvement.",install:"Installer l'application",installtxt:"Sur Android (Chrome) : menu ⋮ puis « Ajouter à l'écran d'accueil ». Sur iPhone (Safari) : Partager puis « Sur l'écran d'accueil ».",
 installnow:"Installer",alert:"ALERTE",trackslabel:"personnes",banner:"ALERTE · {n} PERSONNE(S) EN MOUVEMENT",
 msgStarted:"Caméra active.",msgStopped:"Surveillance arrêtée.",msgCamErr:"Accès caméra refusé ou indisponible.",msgSaved:"Réglages enregistrés.",msgLoggedOut:"Session fermée.",
 msgBadCreds:"Identifiant ou mot de passe incorrect.",msgLocked:"Trop de tentatives. Patientez une minute.",msgPwdShort:"Mot de passe trop court (8 caractères minimum).",
 msgPwdMismatch:"Les deux mots de passe ne correspondent pas.",msgPwdChanged:"Mot de passe modifié.",msgCleared:"Journal effacé.",msgExported:"Export prêt.",
 msgConnected:"Source connectée.",msgNoUser:"Identifiant requis.",msgOldBad:"Mot de passe actuel incorrect.",msgStreamErr:"Flux illisible : vérifiez l'adresse (MJPEG/HTTP)."},
-en:{tagline:"People movement detection",admin:"Admin",nosignal:"No video feed. Start the camera or connect a source.",
+en:{tagline:"AI people detection",admin:"Admin",nosignal:"No video feed. Start the camera or connect a source.",
 start:"Start",stop:"Stop",snapshot:"Snapshot",help:"Help",source:"Video source",cam:"Camera",ipcam:"IP camera",file:"File",
 connect:"Connect",srchint:"Camera: phone rear lens by default. IP camera: MJPEG/HTTP URL from a camera or a phone acting as a webcam. File: a recorded video, for testing.",
 tuning:"Detection settings",sensitivity:"Sensitivity",minarea:"Minimum size",alertcount:"Alert from",cooldown:"Delay between alerts (s)",sound:"Audible alert",
@@ -355,13 +369,13 @@ storage:"Storage used",exportcsv:"Export log (CSV)",clearlog:"Clear log",noaudit
 helpp1:"1. Pick a source, then Start. Allow camera access.",helpp2:"2. Each frame is compared with the fixed background and moving people are tracked: box, number and trail for each.",
 helpp3:"3. Adjust sensitivity if the scene is noisy; raise minimum size to ignore distant objects or animals.",helpp4:"4. Every alert is time-stamped with a thumbnail and can be exported to CSV.",
 helpp5:"Honest limit: this detects and tracks vertical moving shapes; it is not a model trained to recognise a person. A still, seated or lying person may be missed.",
-install:"Install the app",installtxt:"On Android (Chrome): ⋮ menu, then Add to Home screen. On iPhone (Safari): Share, then Add to Home Screen.",
+engine:"Engine",engineai:"AI (people)",enginemotion:"Motion",confidence:"Confidence threshold",modelloading:"AI engine: loading model…",modelready:"AI engine: active (people)",modelerr:"AI engine unavailable: check the connection or switch to Motion.",install:"Install the app",installtxt:"On Android (Chrome): ⋮ menu, then Add to Home screen. On iPhone (Safari): Share, then Add to Home Screen.",
 installnow:"Install",alert:"ALERT",trackslabel:"people",banner:"ALERT · {n} PERSON(S) MOVING",
 msgStarted:"Camera active.",msgStopped:"Monitoring stopped.",msgCamErr:"Camera access denied or unavailable.",msgSaved:"Settings saved.",msgLoggedOut:"Session closed.",
 msgBadCreds:"Wrong username or password.",msgLocked:"Too many attempts. Wait one minute.",msgPwdShort:"Password too short (8 characters minimum).",
 msgPwdMismatch:"Passwords do not match.",msgPwdChanged:"Password changed.",msgCleared:"Log cleared.",msgExported:"Export ready.",
 msgConnected:"Source connected.",msgNoUser:"Username required.",msgOldBad:"Current password is wrong.",msgStreamErr:"Unreadable stream: check the URL (MJPEG/HTTP)."},
-ru:{tagline:"Обнаружение движения людей",admin:"Админ",nosignal:"Нет видеопотока. Запустите камеру или подключите источник.",
+ru:{tagline:"Обнаружение людей с помощью ИИ",admin:"Админ",nosignal:"Нет видеопотока. Запустите камеру или подключите источник.",
 start:"Запуск",stop:"Стоп",snapshot:"Снимок",help:"Помощь",source:"Источник видео",cam:"Камера",ipcam:"IP-камера",file:"Файл",
 connect:"Подключить",srchint:"Камера: задняя камера телефона по умолчанию. IP-камера: адрес MJPEG/HTTP камеры или телефона в режиме веб-камеры. Файл: записанное видео для проверки.",
 tuning:"Настройки обнаружения",sensitivity:"Чувствительность",minarea:"Минимальный размер",alertcount:"Тревога при",cooldown:"Интервал тревог (с)",sound:"Звуковая тревога",
@@ -374,7 +388,7 @@ storage:"Занято памяти",exportcsv:"Экспорт журнала (CS
 helpp1:"1. Выберите источник и нажмите «Запуск». Разрешите доступ к камере.",helpp2:"2. Кадр сравнивается с неподвижным фоном, движущиеся люди сопровождаются: рамка, номер и траектория.",
 helpp3:"3. Настройте чувствительность при шумной сцене; увеличьте минимальный размер, чтобы игнорировать далёкие объекты и животных.",helpp4:"4. Каждая тревога фиксируется со временем и миниатюрой, экспорт в CSV.",
 helpp5:"Честное ограничение: система обнаруживает и сопровождает движущиеся вертикальные силуэты, но это не модель распознавания человека. Неподвижный, сидящий или лежащий человек может быть пропущен.",
-install:"Установить приложение",installtxt:"Android (Chrome): меню ⋮ → «Добавить на главный экран». iPhone (Safari): «Поделиться» → «На экран Домой».",
+engine:"Движок",engineai:"ИИ (люди)",enginemotion:"Движение",confidence:"Порог уверенности",modelloading:"ИИ: загрузка модели…",modelready:"ИИ: активен (люди)",modelerr:"ИИ недоступен: проверьте соединение или переключитесь на «Движение».",install:"Установить приложение",installtxt:"Android (Chrome): меню ⋮ → «Добавить на главный экран». iPhone (Safari): «Поделиться» → «На экран Домой».",
 installnow:"Установить",alert:"ТРЕВОГА",trackslabel:"людей",banner:"ТРЕВОГА · ДВИЖЕНИЕ ЛЮДЕЙ: {n}",
 msgStarted:"Камера активна.",msgStopped:"Наблюдение остановлено.",msgCamErr:"Доступ к камере запрещён или недоступен.",msgSaved:"Настройки сохранены.",msgLoggedOut:"Сессия закрыта.",
 msgBadCreds:"Неверный логин или пароль.",msgLocked:"Слишком много попыток. Подождите минуту.",msgPwdShort:"Пароль слишком короткий (минимум 8 символов).",
@@ -388,13 +402,16 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 /* ================= state ================= */
-const DEF={sensitivity:30,minArea:40,alertCount:1,cooldown:30,sound:1};
+const DEF={sensitivity:30,minArea:40,alertCount:1,cooldown:30,sound:1,engine:"ai",conf:0.45};
 let settings=Object.assign({},DEF);
 try{Object.assign(settings,JSON.parse(localStorage.getItem("ps.settings")||"{}"));}catch(e){}
+if(!settings.engine) settings.engine="ai";
+if(typeof settings.conf!=="number") settings.conf=0.45;
 function saveSettings(){try{localStorage.setItem("ps.settings",JSON.stringify(settings));}catch(e){}}
 
 const video=$("#video"), view=$("#view"), vctx=view.getContext("2d");
 let stream=null, srcMode="camera", running=false, raf=0, srcURL=null;
+let engine="ai", conf=0.45, model=null, modelReady=false, aiBusy=false, lastAI=0;
 let tracks=[], nextId=1, lastAlert=0, lastTs=0, frames=0, acc=0, hudTs=0, fpsVal=0;
 const SW=320, SH=180, N=SW*SH;
 const small=document.createElement("canvas"); small.width=SW; small.height=SH;
@@ -483,7 +500,7 @@ function updateTracks(dets,now){
     const dt=dets[j];
     tracks.push({id:nextId++,cx:dt.x,cy:dt.y,w:dt.w,h:dt.h,score:dt.score,hits:1,miss:0,last:now,trail:[[dt.x,dt.y]]});
   }
-  tracks=tracks.filter(tr=>tr.miss<=12||(now-tr.last)<600);
+  tracks=tracks.filter(tr=>tr.miss<=12||(now-tr.last)<2500);
 }
 
 function drawView(){
@@ -560,6 +577,34 @@ function maybeAlert(now){
   showBanner(n);
 }
 
+function setModelState(kind){
+  var el=$("#modelState"); if(!el) return;
+  el.textContent=t(kind==="ok"?"modelready":kind==="err"?"modelerr":"modelloading");
+  el.style.color=kind==="ok"?"#86efac":kind==="err"?"#fca5a5":"#7f97ab";
+}
+function loadModel(){
+  if(typeof cocoSsd==="undefined"){ setModelState("err"); return; }
+  setModelState("load");
+  cocoSsd.load({base:"lite_mobilenet_v2"}).then(function(m){
+    model=m; modelReady=true; setModelState("ok");
+  }).catch(function(){ modelReady=false; setModelState("err"); });
+}
+async function aiDetect(ts){
+  if(!model||aiBusy||!video.videoWidth) return;
+  aiBusy=true;
+  try{
+    var preds=await model.detect(video,30,Math.max(0.2,Math.min(0.9,conf)));
+    var vw=video.videoWidth, vh=video.videoHeight, dets=[];
+    for(var i=0;i<preds.length;i++){
+      var p=preds[i];
+      if(p.class!=="person") continue;
+      var bx=p.bbox, bw=bx[2], bh=bx[3];
+      dets.push({x:(bx[0]+bw/2)*SW/vw,y:(bx[1]+bh/2)*SH/vh,w:bw*SW/vw,h:bh*SH/vh,area:bw*bh,score:p.score});
+    }
+    updateTracks(dets,ts); lastAI=ts;
+  }catch(e){}
+  aiBusy=false;
+}
 function loop(ts){
   if(!running) return;
   raf=requestAnimationFrame(loop);
@@ -567,7 +612,11 @@ function loop(ts){
   if(dt<30) return;
   lastTs=ts;
   if(video.readyState<2) return;
-  updateTracks(detectFrame(),ts);
+  if(engine==="ai"&&modelReady){
+    if(ts-lastAI>350) aiDetect(ts);
+  }else{
+    updateTracks(detectFrame(),ts);
+  }
   drawView();
   frames++; acc+=dt;
   if(ts-hudTs>500){ fpsVal=frames*1000/acc; frames=0; acc=0; hudTs=ts; updateHud(); }
@@ -913,6 +962,17 @@ function bind(){
       saveSettings(); audit("réglage "+m[1]+"="+el.value);
     });
   });
+  document.querySelectorAll("#engSeg button").forEach(function(b){
+    b.addEventListener("click",function(){
+      engine=b.dataset.eng; settings.engine=engine; saveSettings();
+      document.querySelectorAll("#engSeg button").forEach(function(x){x.classList.toggle("on",x===b);});
+      tracks=[]; resetEngine();
+    });
+  });
+  $("#conf").addEventListener("input",function(){
+    conf=Number($("#conf").value); settings.conf=conf;
+    $("#oConf").textContent=conf.toFixed(2); saveSettings();
+  });
   $("#sound").addEventListener("input",function(){
     settings.sound=Number($("#sound").value)?1:0;
     $("#oSound").textContent=settings.sound?"ON":"OFF";
@@ -993,6 +1053,10 @@ function boot(){
   $("#alertCount").value=settings.alertCount; $("#oCount").textContent=settings.alertCount;
   $("#cooldown").value=settings.cooldown; $("#oCool").textContent=settings.cooldown;
   $("#sound").value=settings.sound?1:0; $("#oSound").textContent=settings.sound?"ON":"OFF";
+  engine=settings.engine||"ai"; conf=settings.conf||0.45;
+  $("#conf").value=conf; $("#oConf").textContent=Number(conf).toFixed(2);
+  document.querySelectorAll("#engSeg button").forEach(function(x){x.classList.toggle("on",x.dataset.eng===engine);});
+  loadModel();
   $("#adminBtn").disabled=true;
   drawBlank();
   initAdmin().then(function(){
